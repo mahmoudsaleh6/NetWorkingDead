@@ -80,6 +80,8 @@ Flags: `--server`, `--protocol A|B`, `--pairs`, `--messages`, `--size`, `--inter
 ├── .gitignore                                     (M1)
 ├── docs/
 │   ├── Design_Document.pdf                        (M3 assembles, ≤3 pages)
+│   ├── Design_Document.md                         (M3, source of the PDF)
+│   ├── build_pdf.py                               (M3, rebuilds the PDF)
 │   └── design/
 │       ├── 1_architecture.md                      (M1)
 │       ├── 2_protocols.md                         (M2)
@@ -108,11 +110,11 @@ Flags: `--server`, `--protocol A|B`, `--pairs`, `--messages`, `--size`, `--inter
     │   │   ├── storage/      MessageStore (FROZEN), InMemoryMessageStore,
     │   │   │                 SqliteMessageStore                           (M4)
     │   │   └── tools/        ChatClient, CliClient, Bench                 (M3)
-    │   └── resources/public/ Browser GUI (index.html, assets)             (M1 placeholder / GUI)
+    │   └── resources/public/ Chat GUI (index.html, app.js) + metrics.html (GUI)
     └── test/java/com/csen503/
         ├── <package>/        Unit tests with package-local fakes          (package owner)
         └── integration/      RubricScenarioTest (@Tag("integration"))     (M4)
 ```
 
 ## Design Document
-See [docs/Design_Document.pdf](docs/Design_Document.pdf) (assembled from `docs/design/*.md`).
+See [docs/Design_Document.pdf](docs/Design_Document.pdf), condensed from the full sections in `docs/design/*.md`. Rebuild it with `python3 docs/build_pdf.py`.
