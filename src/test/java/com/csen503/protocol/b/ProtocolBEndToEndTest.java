@@ -3,23 +3,21 @@ package com.csen503.protocol.b;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.csen503.auth.DefaultAuthService;
-import com.csen503.core.ClientSession;
-import com.csen503.core.SessionRegistry;
-import com.csen503.groups.DefaultGroupService;
-import com.csen503.metrics.Metrics;
+import com.csen503.app.Config;
+import com.csen503.app.ServerApp;
 import com.csen503.metrics.MetricsSnapshot;
 import com.csen503.model.Message;
 import com.csen503.model.MessageType;
-import com.csen503.reliability.DefaultReliabilityEngine;
-import com.csen503.reliability.InboundDispatcher;
-import com.csen503.routing.DefaultMessageRouter;
-import com.csen503.storage.SqliteMessageStore;
 import com.csen503.tools.ChatClient;
-import io.javalin.Javalin;
+import com.google.gson.Gson;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -27,54 +25,54 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * M2-CP6 end-to-end verification of Protocol B wiring M2 (DefaultReliabilityEngine, InboundDispatcher,
- * SseSession, RestSseAdapter) with M3 (ChatClient, DefaultMessageRouter, DefaultGroupService) and
- * M4 (SqliteMessageStore, DefaultAuthService, MessageValidator).
+ * M2-CP6 full end-to-end verification against the merged ServerApp (M1 + M2 + M3 + M4):
+ * - Cross-protocol A <-> B chat (both protocols share one core).
+ * - Protocol B recipient offline (1..10 sent) -> reconnect -> exact 1..10 with no gaps or duplicates.
+ * - Group chat and SQLite persistence across server restart.
+ * - Closing a Protocol B client drops GET /metrics activeConnections by 1 within <= 10 s.
  */
 @Tag("integration")
 class ProtocolBEndToEndTest {
+    private static final Gson GSON = new Gson();
 
     @TempDir
     Path tempDir;
 
-    private SqliteMessageStore store;
-    private SimpleRegistry registry;
-    private Javalin app;
+    private ServerApp server;
     private String baseUrl;
+    private HttpClient http;
 
     @BeforeEach
     void startServer() {
-        Path db = tempDir.resolve("cp6.db");
-        store = new SqliteMessageStore(db.toString());
-        startOnStore(store);
+        http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        startServerOn(tempDir.resolve("cp6.db"));
     }
 
-    private void startOnStore(SqliteMessageStore s) {
-        DefaultAuthService auth = new DefaultAuthService(s);
-        registry = new SimpleRegistry();
-        Metrics metrics = new NoopMetrics();
-        DefaultGroupService groups = new DefaultGroupService(s, auth);
-        DefaultMessageRouter router = new DefaultMessageRouter(registry, groups);
-        DefaultReliabilityEngine engine = new DefaultReliabilityEngine(s);
-        InboundDispatcher dispatcher = new InboundDispatcher(engine, router, groups, auth, registry, metrics);
-
-        app = Javalin.create();
-        new RestSseAdapter(auth, dispatcher, registry, metrics).register(app);
-        app.start(0);
-        baseUrl = "http://127.0.0.1:" + app.port();
+    private void startServerOn(Path db) {
+        server = new ServerApp(new Config(0, Set.of("A", "B"), "sqlite", db.toString()));
+        server.start();
+        baseUrl = "http://127.0.0.1:" + server.port();
     }
 
     @AfterEach
     void stopServer() {
-        if (app != null) app.stop();
-        if (store != null) store.close();
+        if (server != null) server.stop();
+        if (http != null) http.close();
+    }
+
+    private MetricsSnapshot fetchMetrics() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl + "/metrics"))
+                .timeout(Duration.ofSeconds(5)).GET().build();
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, res.statusCode());
+        return GSON.fromJson(res.body(), MetricsSnapshot.class);
     }
 
     private static void awaitUntil(BooleanSupplierWithThrows cond, long timeoutMs) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (cond.get()) return;
-            Thread.sleep(25);
+            Thread.sleep(50);
         }
         assertTrue(cond.get(), "condition not met within " + timeoutMs + " ms");
     }
@@ -85,101 +83,64 @@ class ProtocolBEndToEndTest {
     }
 
     @Test
-    void protocolBOfflineReconnectZeroLossZeroDuplicatesAndGroupSync() throws Exception {
-        try (ChatClient alice = new ChatClient(baseUrl, "B");
-             ChatClient bob = new ChatClient(baseUrl, "B");
-             ChatClient carol = new ChatClient(baseUrl, "B")) {
+    void fullMergedProtocolBOfflineSyncCrossProtocolABAndMetricsTimeout() throws Exception {
+        try (ChatClient aliceB = new ChatClient(baseUrl, "B");
+             ChatClient bobB = new ChatClient(baseUrl, "B");
+             ChatClient carolA = new ChatClient(baseUrl, "A")) {
 
-            alice.register("alice", "pass123");
-            bob.register("bob", "pass123");
-            carol.register("carol", "pass123");
+            aliceB.register("alice", "pass123");
+            bobB.register("bob", "pass123");
+            carolA.register("carol", "pass123");
+            awaitUntil(() -> fetchMetrics().activeConnections() == 3, 5000);
 
-            // 1. Live 1-on-1 message
-            alice.sendTo("bob", "live-0");
-            awaitUntil(() -> bob.received().size() == 1 && alice.pendingCount() == 0, 5000);
-            assertEquals("live-0", bob.received().get(0).body());
+            // 1. Cross-protocol A <-> B chat (both directions)
+            aliceB.sendTo("carol", "from-B-to-A");
+            carolA.sendTo("bob", "from-A-to-B");
+            awaitUntil(() -> carolA.received().stream().anyMatch(m -> "from-B-to-A".equals(m.body()))
+                    && bobB.received().stream().anyMatch(m -> "from-A-to-B".equals(m.body())), 5000);
 
-            // 2. Recipient goes offline (airplane mode); sender sends 1..10
-            bob.disconnectAbruptly();
+            // 2. Recipient on Protocol B goes offline; sender sends 1..10
+            bobB.disconnectAbruptly();
             for (int i = 1; i <= 10; i++) {
-                alice.sendTo("bob", "offline-" + i);
+                aliceB.sendTo("bob", "offline-" + i);
             }
-            awaitUntil(() -> alice.pendingCount() == 0, 5000);
+            awaitUntil(() -> aliceB.pendingCount() == 0, 5000);
 
-            // 3. Recipient reconnects: automatically receives 1..10 with no gaps or duplicates
-            bob.reconnect();
-            awaitUntil(() -> bob.received().size() == 11, 5000);
-            List<String> bodies = bob.received().stream().map(Message::body).toList();
-            assertEquals("live-0", bodies.get(0));
+            // 3. Recipient reconnects on Protocol B -> receives exact 1..10 with zero gaps/duplicates
+            bobB.reconnect();
+            awaitUntil(() -> bobB.received().size() == 11, 5000);
+            List<String> bodies = bobB.received().stream().map(Message::body).toList();
+            assertEquals("from-A-to-B", bodies.get(0));
             for (int i = 1; i <= 10; i++) {
                 assertEquals("offline-" + i, bodies.get(i));
             }
-            // Verify strictly increasing serverSeq with no duplicates
-            List<Long> seqs = bob.received().stream().map(Message::serverSeq).toList();
+            List<Long> seqs = bobB.received().stream().map(Message::serverSeq).toList();
             for (int i = 1; i < seqs.size(); i++) {
                 assertTrue(seqs.get(i) > seqs.get(i - 1), "non-increasing serverSeq: " + seqs);
             }
 
-            // 4. Group chat over Protocol B
-            alice.createGroup("team1", List.of("bob", "carol"));
-            awaitUntil(() -> carol.received().stream()
+            // 4. Cross-protocol group chat (A + B members together)
+            aliceB.createGroup("team1", List.of("bob", "carol"));
+            awaitUntil(() -> carolA.received().stream()
                     .anyMatch(m -> MessageType.GROUP_INFO.equals(m.type()) && "team1".equals(m.groupId())), 5000);
-            carol.sendToGroup("team1", "hello team");
-            awaitUntil(() -> bob.received().stream().anyMatch(m -> "hello team".equals(m.body())), 5000);
+            carolA.sendToGroup("team1", "hello-from-A-group");
+            awaitUntil(() -> bobB.received().stream()
+                    .anyMatch(m -> "hello-from-A-group".equals(m.body())), 5000);
+
+            // 5. Closing a Protocol B client drops /metrics activeConnections by 1 within <= 10 s
+            awaitUntil(() -> fetchMetrics().activeConnections() == 3, 5000);
+            bobB.close();
+            awaitUntil(() -> fetchMetrics().activeConnections() == 2, 10_000);
         }
 
-        // 5. Restart server on the same SQLite DB: fresh device logs in and syncs full history
-        app.stop();
-        store.close();
-        store = new SqliteMessageStore(tempDir.resolve("cp6.db").toString());
-        startOnStore(store);
+        // 6. Restart ServerApp on the same SQLite DB: fresh Protocol B device syncs full history
+        server.stop();
+        startServerOn(tempDir.resolve("cp6.db"));
 
         try (ChatClient bobNewDevice = new ChatClient(baseUrl, "B")) {
             bobNewDevice.login("bob", "pass123");
-            // 1 live + 10 offline + 1 GROUP_INFO + 1 group chat = 13 stored messages visible to bob
+            // 1 (from-A-to-B) + 10 (offline 1..10) + 1 (GROUP_INFO) + 1 (hello-from-A-group) = 13
             assertEquals(13, bobNewDevice.received().size());
-        }
-    }
-
-    private static final class SimpleRegistry implements SessionRegistry {
-        private final List<ClientSession> list = new CopyOnWriteArrayList<>();
-
-        @Override
-        public void register(ClientSession s) {
-            if (!list.contains(s)) list.add(s);
-        }
-
-        @Override
-        public void unregister(ClientSession s) {
-            list.remove(s);
-        }
-
-        @Override
-        public List<ClientSession> sessionsFor(String userId) {
-            return list.stream().filter(s -> userId.equals(s.userId())).toList();
-        }
-
-        @Override
-        public List<ClientSession> all() {
-            return List.copyOf(list);
-        }
-
-        @Override
-        public int activeCount() {
-            return list.size();
-        }
-    }
-
-    private static final class NoopMetrics implements Metrics {
-        @Override
-        public void messageIn(int bytes) {}
-        @Override
-        public void messageOut(int bytes) {}
-        @Override
-        public void processingTime(long nanos) {}
-        @Override
-        public MetricsSnapshot snapshot() {
-            return new MetricsSnapshot(0, 0, 0, 0, 0, 0, 0);
         }
     }
 }

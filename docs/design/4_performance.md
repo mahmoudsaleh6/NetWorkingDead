@@ -1,0 +1,16 @@
+## 4. Performance Evaluation
+
+### Latency: Protocol A vs B
+- **Setup:** Windows 11 laptop, JDK 21.0.11, `target/chat-server.jar` (`--protocols A,B --store memory` to isolate pure protocol overhead without SQLite `fsync` jitter; with `--store sqlite`, WAL `synchronous=FULL` adds ~15–20 ms to both protocols equally), `com.csen503.tools.Bench` over Wi-Fi LAN (`192.168.1.202:18080`, same-JVM sender/receiver clock, 20-message JIT warm-up discarded).
+- **Samples:** `--pairs 1 --messages 50 --interval-ms 50`, **3 runs per configuration = 150 samples each** (600 messages total; `0` lost, `0` duplicates). Raw data: `benchmarks/results/protocol_*.csv`; chart: `benchmarks/charts/protocol_latency.png`.
+
+| Protocol | Payload | Runs × Msgs (Samples) | Mean (ms) | Median (ms) | p95 (ms) | Lost / Dup |
+|---|---:|---:|---:|---:|---:|---:|
+| **Protocol A (WebSocket)** | 100 B | 3 × 50 (150) | **1.55** | **2.0** | **4** | 0 / 0 |
+| **Protocol B (REST + SSE)** | 100 B | 3 × 50 (150) | **2.95** | **3.0** | **5** | 0 / 0 |
+| **Protocol A (WebSocket)** | 1000 B | 3 × 50 (150) | **1.59** | **1.0** | **4** | 0 / 0 |
+| **Protocol B (REST + SSE)** | 1000 B | 3 × 50 (150) | **2.45** | **2.0** | **5** | 0 / 0 |
+
+- **Cause:** Protocol A sends each message over an already-open full-duplex WebSocket with an 8-byte binary frame header, keeping mean latency at ~1.6 ms for both 100 B and 1000 B payloads. Protocol B incurs a full HTTP `POST /api/b/send` request/response cycle (~200 B request headers + ~140 B response headers + per-request `token`/`sid` auth lookup and SSE framing), adding ~0.9–1.4 ms per message (1.5×–1.9× higher mean latency).
+
+![Protocol A vs B Latency](../../benchmarks/charts/protocol_latency.png)
