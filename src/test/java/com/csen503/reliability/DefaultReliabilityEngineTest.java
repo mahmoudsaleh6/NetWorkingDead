@@ -135,4 +135,76 @@ class DefaultReliabilityEngineTest {
         assertEquals(3L, m3.stored().serverSeq());
         assertEquals(3, store.size());
     }
+
+    private static Message groupChat(String msgId, String from, String groupId, String body) {
+        return new Message(MessageType.CHAT, msgId, 0L, from, null, groupId, body,
+                System.currentTimeMillis(), null, null, null, 0L, null, null, null);
+    }
+
+    @Test
+    void syncOnConnectReturnsAllForAfterSeqZeroAndOnlyNewerAfterSeq5() {
+        FakeMessageStore store = new FakeMessageStore();
+        store.saveGroup("g1", "alice", List.of("alice", "bob"));
+        store.saveGroup("g2", "carol", List.of("carol", "dave"));
+        DefaultReliabilityEngine engine = new DefaultReliabilityEngine(store);
+
+        // 1..3: alice <-> bob 1-on-1
+        engine.accept(chat("alice-1-1", "alice", "bob", "m1"));
+        engine.accept(chat("bob-1-2", "bob", "alice", "m2"));
+        engine.accept(chat("alice-1-3", "alice", "bob", "m3"));
+        // 4..5: carol <-> dave 1-on-1 (must NEVER be visible to bob)
+        engine.accept(chat("carol-1-4", "carol", "dave", "secret4"));
+        engine.accept(chat("dave-1-5", "dave", "carol", "secret5"));
+        // 6: group g1 (bob IS a member)
+        engine.accept(groupChat("alice-1-6", "alice", "g1", "g1-msg"));
+        // 7: group g2 (bob is NOT a member)
+        engine.accept(groupChat("carol-1-7", "carol", "g2", "g2-secret"));
+        // 8: alice -> bob
+        engine.accept(chat("alice-1-8", "alice", "bob", "m8"));
+
+        // afterSeq = 0 (new device): bob sees seq 1, 2, 3, 6, 8 in ascending order.
+        FakeSession bobFresh = new FakeSession("s-fresh", "bob");
+        engine.syncOnConnect(bobFresh, 0L);
+        assertEquals(1, bobFresh.sent.size());
+        Message batchAll = bobFresh.sent.get(0);
+        assertEquals(MessageType.SYNC_BATCH, batchAll.type());
+        assertEquals(List.of(1L, 2L, 3L, 6L, 8L),
+                batchAll.messages().stream().map(Message::serverSeq).toList());
+
+        // afterSeq = 5 (reconnecting phone): bob sees only seq > 5 -> 6 and 8.
+        FakeSession bobResume = new FakeSession("s-resume", "bob");
+        engine.syncOnConnect(bobResume, 5L);
+        assertEquals(1, bobResume.sent.size());
+        Message batchAfter5 = bobResume.sent.get(0);
+        assertEquals(MessageType.SYNC_BATCH, batchAfter5.type());
+        assertEquals(List.of(6L, 8L),
+                batchAfter5.messages().stream().map(Message::serverSeq).toList());
+
+        // Negative afterSeq is clamped to 0.
+        FakeSession bobNeg = new FakeSession("s-neg", "bob");
+        engine.syncOnConnect(bobNeg, -10L);
+        assertEquals(List.of(1L, 2L, 3L, 6L, 8L),
+                bobNeg.sent.get(0).messages().stream().map(Message::serverSeq).toList());
+    }
+
+    @Test
+    void syncOnConnectAlwaysSendsSyncBatchEvenWhenEmpty() {
+        FakeMessageStore store = new FakeMessageStore();
+        DefaultReliabilityEngine engine = new DefaultReliabilityEngine(store);
+        engine.accept(chat("carol-1-1", "carol", "dave", "private"));
+
+        // Alice has no messages at all, yet MUST receive an empty SYNC_BATCH so the client finishes syncing.
+        FakeSession alice = new FakeSession("s-alice", "alice");
+        engine.syncOnConnect(alice, 0L);
+        assertEquals(1, alice.sent.size());
+        assertEquals(MessageType.SYNC_BATCH, alice.sent.get(0).type());
+        assertTrue(alice.sent.get(0).messages().isEmpty());
+
+        // Carol already has up to seq 1, so afterSeq=1 also sends an empty SYNC_BATCH.
+        FakeSession carol = new FakeSession("s-carol", "carol");
+        engine.syncOnConnect(carol, 1L);
+        assertEquals(1, carol.sent.size());
+        assertEquals(MessageType.SYNC_BATCH, carol.sent.get(0).type());
+        assertTrue(carol.sent.get(0).messages().isEmpty());
+    }
 }

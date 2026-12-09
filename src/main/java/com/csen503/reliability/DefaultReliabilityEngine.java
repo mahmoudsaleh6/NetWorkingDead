@@ -4,6 +4,7 @@ package com.csen503.reliability;
 import com.csen503.core.ClientSession;
 import com.csen503.model.Message;
 import com.csen503.storage.MessageStore;
+import java.util.List;
 
 /**
  * De-duplicates, numbers, and durably stores messages; resyncs reconnecting clients.
@@ -38,13 +39,26 @@ public class DefaultReliabilityEngine implements ReliabilityEngine {
 
         // 2. Assign the next global increasing serverSeq and persist BEFORE returning to be ACKed.
         //    store.save() is durable when it returns, guaranteeing an ACKed message is never lost.
-        Message stored = m.withSeq(++lastSeq);
+        //    Only advance lastSeq after save succeeds so a storage failure cannot leave a sequence gap.
+        long nextSeq = lastSeq + 1;
+        Message stored = m.withSeq(nextSeq);
         store.save(stored);
+        lastSeq = nextSeq;
         return new Accepted(stored, false);
     }
 
+    /**
+     * Automatic resync on connect/reconnect:
+     * - Every client remembers the highest serverSeq it has received (lastSeq) and sends it at login.
+     * - A new device sends 0 and receives its full chat history (enabling persistence across logins).
+     * - A phone returning from airplane mode sends its lastSeq and receives only what it missed,
+     *   in ascending serverSeq order, with no gaps and no manual refresh.
+     * - We ALWAYS send one SYNC_BATCH even when the list is empty so the client knows sync finished.
+     * - Clients deduplicate by msgId, so any overlap with concurrent live deliveries is harmless.
+     */
     @Override
     public void syncOnConnect(ClientSession s, long afterSeq) {
-        throw new UnsupportedOperationException("TODO M2");
+        List<Message> missed = store.messagesForUser(s.userId(), Math.max(0L, afterSeq));
+        s.send(Message.syncBatch(missed));
     }
 }
