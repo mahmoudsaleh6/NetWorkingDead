@@ -7,23 +7,27 @@ import com.csen503.metrics.Metrics;
 import com.csen503.model.Message;
 import io.javalin.websocket.WsContext;
 
-/** One Protocol A connection. */
+/** One Protocol A connection. All queueing logic is in QueuedSession; this class only knows how to write a frame. */
 public class WebSocketSession extends QueuedSession {
     private final WsContext ctx;
 
     public WebSocketSession(WsContext ctx, String userId, SessionRegistry registry, Metrics metrics) {
         super(ctx.sessionId(), userId, "A", registry, metrics);
         this.ctx = ctx;
-        // Mahmoud: startSender() must become the LAST line of this constructor.
+        startSender();
     }
 
     @Override
-    protected void transmit(Message m, String json) throws Exception {
-        throw new UnsupportedOperationException("TODO Mahmoud");
+    protected void transmit(Message m, String json) {
+        ctx.send(json); // one call = one text frame = one message
     }
 
     @Override
     protected void closeTransport() {
-        throw new UnsupportedOperationException("TODO Mahmoud");
+        try {
+            ctx.closeSession();
+        } catch (Exception ignored) {
+            // already closed
+        }
     }
 }
