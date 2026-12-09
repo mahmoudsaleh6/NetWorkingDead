@@ -14,3 +14,16 @@
 - **Cause:** Protocol A sends each message over an already-open full-duplex WebSocket with an 8-byte binary frame header, keeping mean latency at ~1.6 ms for both 100 B and 1000 B payloads. Protocol B incurs a full HTTP `POST /api/b/send` request/response cycle (~200 B request headers + ~140 B response headers + per-request `token`/`sid` auth lookup and SSE framing), adding ~0.9–1.4 ms per message (1.5×–1.9× higher mean latency).
 
 ![Protocol A vs B Latency](../../benchmarks/charts/protocol_latency.png)
+
+### Feature comparison: persistent (SQLite) vs in-memory
+- **Setup:** same laptop, JDK 21, `target/chat-server.jar --protocols A,B`, once with `--store memory` and once with `--store sqlite` (WAL, `synchronous=FULL`). `com.csen503.tools.Bench` on Protocol A over `127.0.0.1`, so only the storage changes. One warm-up run discarded per server start.
+- **Samples:** `--pairs 4 --messages 30 --size 200 --interval-ms 50` (8 clients), **3 runs per store = 360 samples each**; `0` lost, `0` duplicates. Raw data: `benchmarks/results/persistence_*.csv`; chart: `benchmarks/charts/persistence.png`.
+
+| Store | Runs × Msgs (Samples) | Mean (ms) | Median (ms) | p95 (ms) | Lost / Dup |
+|---|---:|---:|---:|---:|---:|
+| **In-memory** | 3 × 120 (360) | **1.81** | **2.0** | **3** | 0 / 0 |
+| **SQLite (`synchronous=FULL`)** | 3 × 120 (360) | **4.80** | **5.0** | **8** | 0 / 0 |
+
+- **Cause:** with SQLite the server writes each message to disk and waits until it is really stored (`fsync`) *before* sending the ACK and routing it (persist before ACK). That costs about **3 ms per message (2.7× the in-memory mean)**. In return, an ACKed message survives a server restart; in-memory loses everything. A few ms is far below what a person notices, so we keep SQLite as the default.
+
+![Persistent vs in-memory latency](../../benchmarks/charts/persistence.png)
