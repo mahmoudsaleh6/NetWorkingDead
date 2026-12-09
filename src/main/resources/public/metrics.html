@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Metrics — CSEN 503</title>
+    <style>
+        :root {
+            --bg: #f6f6f7;
+            --card: #ffffff;
+            --border: #eaeaef;
+            --ink: #141416;
+            --muted: #8e8e93;
+            --online: #22c55e;
+            --danger: #dc2626;
+            --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100dvh;
+            font-family: var(--font);
+            color: var(--ink);
+            background: var(--bg);
+            padding: 24px clamp(16px, 3vw, 40px) 36px;
+            -webkit-font-smoothing: antialiased;
+        }
+        .wrap { max-width: 1080px; margin: 0 auto; }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-bottom: 24px;
+        }
+        .title-group h1 {
+            margin: 0;
+            font-size: clamp(24px, 3vw, 30px);
+            font-weight: 700;
+            letter-spacing: -0.03em;
+        }
+        .title-group p {
+            margin: 4px 0 0;
+            font-size: 13.5px;
+            color: var(--muted);
+        }
+        .controls { display: flex; align-items: center; gap: 10px; }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 13px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            background: var(--card);
+            border: 1px solid var(--border);
+        }
+        .dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #f59e0b;
+        }
+        .pill.live .dot { background: var(--online); }
+        .pill.down { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+        .pill.down .dot { background: var(--danger); }
+
+        .back-link {
+            text-decoration: none;
+            color: var(--ink);
+            font-weight: 600;
+            font-size: 13px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: var(--card);
+            border: 1px solid var(--border);
+        }
+        .back-link:hover { background: #efeff2; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 14px;
+        }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 20px 22px;
+        }
+        .card-label {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+        }
+        .card-value {
+            margin-top: 10px;
+            font-size: clamp(32px, 4.2vw, 44px);
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            line-height: 1.05;
+            font-variant-numeric: tabular-nums;
+            color: var(--ink);
+        }
+        .card-unit {
+            margin-top: 6px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .spark-card {
+            margin-top: 16px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 18px 22px;
+        }
+        .spark-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+        .spark-head h2 {
+            margin: 0;
+            font-size: 12.5px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+        }
+        .spark-time {
+            font-size: 12px;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+        svg.spark { width: 100%; height: 108px; display: block; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <header>
+            <div class="title-group">
+                <h1>Server Metrics</h1>
+                <p>Live 1-second SSE stream from <code>/metrics/stream</code></p>
+            </div>
+            <div class="controls">
+                <span id="stream-pill" class="pill"><span class="dot"></span><span id="stream-state">Connecting…</span></span>
+                <a class="back-link" href="/">← Chats</a>
+            </div>
+        </header>
+
+        <section class="grid" aria-label="Metrics summary">
+            <article class="card">
+                <div class="card-label">Active Connections</div>
+                <div id="m-active" class="card-value">0</div>
+                <div class="card-unit">live sessions (Protocol A + B)</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Messages In / sec</div>
+                <div id="m-in-sec" class="card-value">0.0</div>
+                <div class="card-unit">inbound CHAT &amp; GROUP_CREATE</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Messages Out / sec</div>
+                <div id="m-out-sec" class="card-value">0.0</div>
+                <div class="card-unit">routed frames (excl. PING)</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Bytes In / sec</div>
+                <div id="m-bytes-in" class="card-value">0 B</div>
+                <div class="card-unit">UTF-8 inbound bytes/s</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Bytes Out / sec</div>
+                <div id="m-bytes-out" class="card-value">0 B</div>
+                <div class="card-unit">UTF-8 outbound bytes/s</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Avg Processing Time</div>
+                <div id="m-proc" class="card-value">0.00</div>
+                <div class="card-unit">milliseconds inside server</div>
+            </article>
+            <article class="card">
+                <div class="card-label">Total Messages In</div>
+                <div id="m-total" class="card-value">0</div>
+                <div class="card-unit">since server start</div>
+            </article>
+        </section>
+
+        <section class="spark-card">
+            <div class="spark-head">
+                <h2>Throughput History (last 30 s · msgs in/s)</h2>
+                <span id="last-updated" class="spark-time">Waiting…</span>
+            </div>
+            <svg id="spark-svg" class="spark" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="Messages per second chart">
+                <defs>
+                    <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#141416" stop-opacity="0.12"/>
+                        <stop offset="100%" stop-color="#141416" stop-opacity="0.01"/>
+                    </linearGradient>
+                </defs>
+                <polygon id="spark-area" fill="url(#sparkFill)" points=""></polygon>
+                <polyline id="spark-line" fill="none" stroke="#141416" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points=""></polyline>
+            </svg>
+        </section>
+    </div>
+
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const pill = $('stream-pill');
+        const pillText = $('stream-state');
+        const history = new Array(30).fill(0);
+
+        function fmtRate(v) { return Number.isFinite(v) ? v.toFixed(1) : '0.0'; }
+        function fmtBytes(v) {
+            if (!Number.isFinite(v)) return '0 B';
+            if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + ' MB';
+            if (v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+            return Math.round(v) + ' B';
+        }
+        function drawSpark() {
+            const max = Math.max(5, ...history);
+            const W = 600, H = 100, padTop = 8;
+            const pts = history.map((val, idx) => {
+                const x = (idx / (history.length - 1)) * W;
+                const y = padTop + (1 - val / max) * (H - padTop);
+                return x.toFixed(1) + ',' + y.toFixed(1);
+            });
+            $('spark-line').setAttribute('points', pts.join(' '));
+            $('spark-area').setAttribute('points', '0,' + H + ' ' + pts.join(' ') + ' ' + W + ',' + H);
+        }
+        function applySnapshot(s) {
+            if (!s) return;
+            $('m-active').textContent = String(s.activeConnections ?? 0);
+            $('m-in-sec').textContent = fmtRate(s.messagesInPerSec);
+            $('m-out-sec').textContent = fmtRate(s.messagesOutPerSec);
+            $('m-bytes-in').textContent = fmtBytes(s.bytesInPerSec);
+            $('m-bytes-out').textContent = fmtBytes(s.bytesOutPerSec);
+            $('m-proc').textContent = Number.isFinite(s.avgProcessingMs) ? s.avgProcessingMs.toFixed(2) : '0.00';
+            $('m-total').textContent = String(s.totalMessagesIn ?? 0);
+            $('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+            history.push(Number(s.messagesInPerSec) || 0);
+            if (history.length > 30) history.shift();
+            drawSpark();
+        }
+        fetch('/metrics').then((r) => r.ok ? r.json() : null).then((s) => { if (s) applySnapshot(s); }).catch(() => {});
+        const es = new EventSource('/metrics/stream');
+        es.onopen = () => { pill.className = 'pill live'; pillText.textContent = 'Live'; };
+        es.addEventListener('metrics', (ev) => {
+            pill.className = 'pill live'; pillText.textContent = 'Live';
+            try { applySnapshot(JSON.parse(ev.data)); } catch (_) {}
+        });
+        es.onerror = () => { pill.className = 'pill down'; pillText.textContent = 'Disconnected'; };
+        drawSpark();
+    </script>
+</body>
+</html>
