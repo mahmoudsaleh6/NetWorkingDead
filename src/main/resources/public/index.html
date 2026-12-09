@@ -2,11 +2,195 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CSEN 503 Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Chats — CSEN 503</title>
+    <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-    <p>Server running — GUI coming soon</p>
-    <p><a href="/metrics">Metrics</a></p>
+    <!-- ==================== AUTH SCREEN ==================== -->
+    <main id="auth-screen" class="auth-screen">
+        <section class="auth-card" aria-labelledby="auth-title">
+            <div class="auth-head">
+                <h1 id="auth-title">Chats</h1>
+                <p class="auth-sub">Sign in or create an account to start messaging</p>
+            </div>
+
+            <form id="auth-form" class="auth-form" novalidate>
+                <div class="field">
+                    <label for="auth-username">Username</label>
+                    <input id="auth-username" type="text" autocomplete="username" placeholder="alice" maxlength="20" required>
+                </div>
+
+                <div class="field">
+                    <label for="auth-password">Password</label>
+                    <input id="auth-password" type="password" autocomplete="current-password" placeholder="••••" maxlength="100" required>
+                </div>
+
+                <div class="field">
+                    <label for="auth-protocol">Protocol</label>
+                    <select id="auth-protocol" aria-label="Protocol"></select>
+                </div>
+
+                <p id="auth-error" class="error-banner hidden" role="alert"></p>
+
+                <div class="auth-actions">
+                    <button id="btn-login" type="submit" class="btn btn-primary">Login</button>
+                    <button id="btn-register" type="button" class="btn btn-secondary">Register</button>
+                </div>
+            </form>
+
+            <div class="auth-footer">
+                <a href="/metrics.html" target="_blank" rel="noopener" class="subtle-link">Live Server Metrics ↗</a>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== CHAT APP SHELL ==================== -->
+    <div id="chat-screen" class="app-shell hidden">
+        <!-- Sidebar: Conversations List -->
+        <aside id="sidebar" class="sidebar" aria-label="Conversations">
+            <div class="sidebar-top">
+                <div class="sidebar-nav-row">
+                    <div class="me-pill">
+                        <span id="status-dot" class="status-dot status-connecting" aria-hidden="true"></span>
+                        <span id="me-username" class="me-username"></span>
+                        <span id="proto-badge" class="proto-tag"></span>
+                    </div>
+                    <div class="top-icons">
+                        <a href="/metrics.html" target="_blank" rel="noopener" class="icon-btn" title="Live Metrics" aria-label="Live Metrics">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                            </svg>
+                        </a>
+                        <button id="btn-new-group" type="button" class="icon-btn" title="New Group" aria-label="New Group">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                            </svg>
+                        </button>
+                        <button id="btn-logout" type="button" class="icon-btn" title="Logout" aria-label="Logout">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                                <polyline points="16 17 21 12 16 7"/>
+                                <line x1="21" y1="12" x2="9" y2="12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="sidebar-title-row">
+                    <h1 class="sidebar-title">Chats</h1>
+                    <span id="status-text" class="status-caption">Connecting…</span>
+                </div>
+
+                <div class="search-wrap">
+                    <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <input id="search-input" class="search-input" type="search" placeholder="Search chats…" aria-label="Search chats">
+                </div>
+
+                <!-- Quick horizontal avatar strip -->
+                <div id="avatar-strip" class="avatar-strip hidden" aria-label="Quick contacts"></div>
+            </div>
+
+            <div class="conv-scroll">
+                <div id="groups-block" class="conv-block hidden">
+                    <div class="conv-section-label">Groups</div>
+                    <ul id="group-list" class="conv-list"></ul>
+                </div>
+
+                <div class="conv-block">
+                    <div id="users-label" class="conv-section-label hidden">Direct</div>
+                    <ul id="user-list" class="conv-list"></ul>
+                    <p id="conv-empty" class="conv-empty hidden">No conversations yet. Register another user or create a group.</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Chat Pane -->
+        <section id="chat-pane" class="chat-pane" aria-label="Chat view">
+            <div id="empty-chat" class="empty-chat">
+                <div class="empty-chat-inner">
+                    <div class="empty-circle" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+                        </svg>
+                    </div>
+                    <h2>Select a conversation</h2>
+                    <p>Choose a contact or group on the left to start messaging.</p>
+                </div>
+            </div>
+
+            <div id="active-chat" class="active-chat hidden">
+                <header class="chat-header">
+                    <button id="btn-back" type="button" class="icon-btn back-btn" aria-label="Back to chats">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="15 18 9 12 15 6"/>
+                        </svg>
+                    </button>
+                    <div id="chat-avatar" class="avatar avatar-sm" aria-hidden="true"></div>
+                    <div class="chat-header-info">
+                        <h2 id="chat-title" class="chat-title"></h2>
+                        <p id="chat-subtitle" class="chat-subtitle"></p>
+                    </div>
+                    <div class="chat-header-right">
+                        <span id="chat-status-dot" class="status-dot status-connecting" aria-hidden="true"></span>
+                        <span id="chat-status-label" class="chat-status-label"></span>
+                    </div>
+                </header>
+
+                <div id="chat-error" class="toast-error hidden" role="alert"></div>
+
+                <div id="messages-list" class="messages-list" aria-live="polite"></div>
+
+                <form id="composer-form" class="composer" novalidate>
+                    <div class="composer-pill">
+                        <textarea
+                            id="composer-input"
+                            class="composer-input"
+                            rows="1"
+                            placeholder="Message…"
+                            title="Enter to send, Shift+Enter for new line"
+                            aria-label="Message text"></textarea>
+                    </div>
+                    <button id="btn-send" type="submit" class="btn-send" aria-label="Send message">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+                            <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+                        </svg>
+                    </button>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    <!-- ==================== NEW GROUP MODAL ==================== -->
+    <div id="group-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="group-modal-title">
+        <div class="modal-card">
+            <header class="modal-header">
+                <h3 id="group-modal-title">New Group</h3>
+                <button id="btn-close-modal" type="button" class="icon-btn" aria-label="Close">✕</button>
+            </header>
+            <form id="group-form" class="modal-form" novalidate>
+                <div class="field">
+                    <label for="group-name-input">Group ID</label>
+                    <input id="group-name-input" type="text" placeholder="study-team" maxlength="32" required>
+                    <small class="field-hint">3–32 letters, digits, _ or -</small>
+                </div>
+                <div class="field">
+                    <label>Members <span class="field-hint">(select at least 2 others)</span></label>
+                    <div id="group-members-list" class="member-picker"></div>
+                </div>
+                <p id="group-error" class="error-banner hidden" role="alert"></p>
+                <div class="modal-actions">
+                    <button id="btn-cancel-group" type="button" class="btn btn-secondary">Cancel</button>
+                    <button id="btn-submit-group" type="submit" class="btn btn-primary">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
 </body>
 </html>
