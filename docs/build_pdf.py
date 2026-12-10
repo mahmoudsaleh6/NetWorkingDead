@@ -1,34 +1,42 @@
-"""Build docs/Design_Document.pdf from docs/Design_Document.md with headless Chrome
+"""Build docs/Design_Document.pdf from docs/Design_Document.md with headless Chrome/Edge
 (no extra Python packages). Run from the repo root:
 
     python3 docs/build_pdf.py
     python3 docs/build_pdf.py <input.md> <output.pdf>
 
 Supports the small Markdown subset we use: #/##/### headings, bullets, tables,
-fenced code, **bold**, `code`, images, paragraphs. All text is at least 11 pt.
-Set CHROME to the Chrome binary path on Windows/Linux.
+fenced code, **bold**, `code`, images, paragraphs. All text is at least 11 pt
+and single-spaced to satisfy the CSEN 503 PDF rubric (<= 3 pages, 11-12 pt).
+Set CHROME to the Chrome or Edge binary path on Windows/Linux.
 """
 import html
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import os
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 CSS = """
 @page { size: A4; margin: 1.3cm 1.5cm; }
-body { font-family: Helvetica, Arial, sans-serif; font-size: 11pt; line-height: 1.2; color: #111; }
-h1 { font-size: 16pt; margin: 0 0 2pt; } h2 { font-size: 12.5pt; margin: 8pt 0 2pt; border-bottom: 1px solid #999; }
-h3 { font-size: 11pt; margin: 6pt 0 1pt; } p { margin: 2pt 0; }
-ul { margin: 1pt 0 2pt 0; padding-left: 15pt; } li { margin: 0.5pt 0; }
-code { font-family: Menlo, monospace; font-size: 11pt; background: #eee; padding: 0 2px; }
-pre { background: #f3f3f3; padding: 4pt; font-size: 8.5pt; line-height: 1.15; margin: 3pt 0; white-space: pre-wrap; }
-pre code { background: none; padding: 0; }
-table { border-collapse: collapse; margin: 3pt 0; font-size: 11pt; } th, td { border: 1px solid #888; padding: 1.5pt 6pt; }
-th { background: #e8e8e8; }
-.fig { text-align:center; margin: 3pt 0; } .fig img { max-width: 70%; max-height: 4.2cm; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.2; color: #111827; }
+h1 { font-size: 15pt; margin: 0 0 4pt; letter-spacing: -0.01em; }
+h2 { font-size: 12pt; margin: 9pt 0 3.5pt; padding-bottom: 2pt; border-bottom: 1px solid #cbd5e1; break-after: avoid; page-break-after: avoid; }
+h3 { font-size: 11pt; margin: 7pt 0 2pt; break-after: avoid; page-break-after: avoid; }
+p { margin: 2pt 0; }
+ul { margin: 2pt 0 3.5pt 0; padding-left: 15pt; }
+li { margin: 1.5pt 0; break-inside: avoid; page-break-inside: avoid; }
+code { font-family: inherit; font-size: 11pt; background: none; padding: 0; }
+pre { background: #fafafa; padding: 4pt; font-family: Consolas, Menlo, monospace; font-size: 11pt; line-height: 1.15; margin: 3pt 0; white-space: pre-wrap; border: 1px solid #d1d5db; }
+pre code { background: none; padding: 0; font-family: inherit; }
+table { width: 100%; border-collapse: collapse; margin: 4.5pt 0; font-size: 11pt; line-height: 1.2; break-inside: avoid; page-break-inside: avoid; }
+th, td { border: 1px solid #cbd5e1; padding: 3pt 7pt; text-align: left; vertical-align: top; }
+th { background: #f8fafc; font-weight: 700; }
+td:first-child { font-weight: 600; }
+.fig { text-align: center; margin: 5pt 0 0; break-inside: avoid; page-break-inside: avoid; }
+.fig img { max-width: 78%; max-height: 4.0cm; border: 1px solid #e2e8f0; border-radius: 4px; }
+.page-break { break-before: page; page-break-before: always; }
 """
 
 BASE = None
@@ -68,6 +76,8 @@ def convert(md):
         elif re.match(r"^!\[[^\]]*\]\([^)]+\)\s*$", ln):
             close_lists(); alt, src = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)", ln).groups()
             out.append(f'<p class="fig"><img src="{(BASE / src).resolve().as_uri()}" alt="{html.escape(alt)}"></p>')
+        elif ln.strip() == "<!-- pagebreak -->":
+            close_lists(); out.append('<div class="page-break"></div>')
         elif re.match(r"^#{1,3} ", ln):
             close_lists(); n = len(ln) - len(ln.lstrip("#"))
             out.append(f"<h{n}>{inline(ln[n + 1:])}</h{n}>")
@@ -94,7 +104,7 @@ def build(src, dst):
         f.write(f"<!doctype html><meta charset=utf-8><style>{CSS}</style>{body}")
         tmp = f.name
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                    f"--print-to-pdf={Path(dst).resolve()}", "file://" + tmp],
+                    f"--print-to-pdf={Path(dst).resolve()}", Path(tmp).resolve().as_uri()],
                    check=True, capture_output=True)
     print("wrote", dst)
 

@@ -39,26 +39,19 @@ Defaults: `--port 8080 --protocols A,B --store sqlite --db data/chat.db`.
 ### Terminal CLI Client (`CliClient`)
 Register a new user and chat over Protocol A or B:
 ```bash
-java -cp target/chat-server.jar com.csen503.tools.CliClient \
-  --server http://127.0.0.1:8080 --protocol A --user alice --password pass123 --register
+java -cp target/chat-server.jar com.csen503.tools.CliClient --server http://127.0.0.1:8080 --protocol A --user alice --password pass123 --register
 ```
 Log in as an existing user over Protocol B:
 ```bash
-java -cp target/chat-server.jar com.csen503.tools.CliClient \
-  --server http://127.0.0.1:8080 --protocol B --user bob --password pass123
+java -cp target/chat-server.jar com.csen503.tools.CliClient --server http://127.0.0.1:8080 --protocol B --user bob --password pass123
 ```
 Interactive commands: `@user text` (1-on-1), `#group text` (group chat), `/group id user1 user2` (create group), `/history`, `/offline` (simulate airplane mode), `/online` (reconnect & auto-sync), `/pending`, `/quit`.
 
 ### Latency Benchmark (`Bench`)
 Run Protocol A vs. Protocol B latency benchmarks (1 pair, ≥30 messages, 100 B and 1000 B payloads):
 ```bash
-java -cp target/chat-server.jar com.csen503.tools.Bench \
-  --server http://127.0.0.1:8080 --protocol A --pairs 1 --messages 30 --size 100 \
-  --interval-ms 50 --label protoA_100 --out benchmarks/results/protocol_A_100.csv
-
-java -cp target/chat-server.jar com.csen503.tools.Bench \
-  --server http://127.0.0.1:8080 --protocol B --pairs 1 --messages 30 --size 100 \
-  --interval-ms 50 --label protoB_100 --out benchmarks/results/protocol_B_100.csv
+java -cp target/chat-server.jar com.csen503.tools.Bench --server http://127.0.0.1:8080 --protocol A --pairs 1 --messages 30 --size 100 --interval-ms 50 --label protoA_100 --out benchmarks/results/protocol_A_100.csv
+java -cp target/chat-server.jar com.csen503.tools.Bench --server http://127.0.0.1:8080 --protocol B --pairs 1 --messages 30 --size 100 --interval-ms 50 --label protoB_100 --out benchmarks/results/protocol_B_100.csv
 ```
 Flags: `--server`, `--protocol A|B`, `--pairs`, `--messages`, `--size`, `--interval-ms`, `--label`, `--out`.
 
